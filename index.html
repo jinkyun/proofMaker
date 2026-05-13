@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>채널공통 배포증적 생성기 v1.0</title>
+    <!-- 내부망용 로컬 JS 참조 -->
+    <script src="exceljs_4.3.0.min.js"></script>
+    <style>
+        :root { --kb-blue: #0047a0; --kb-gray: #f8f9fa; --border-color: #d1d9e4; }
+        body { font-family: 'Malgun Gothic', sans-serif; background: #eef1f5; padding: 20px; color: #333; line-height: 1.5; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        
+        header { border-bottom: 3px solid var(--kb-blue); margin-bottom: 25px; padding-bottom: 10px; display: flex; justify-content: space-between; align-items: flex-end; }
+        header h1 { margin: 0; color: var(--kb-blue); font-size: 24px; }
+        
+        .form-card { background: var(--kb-gray); border: 1px solid var(--border-color); padding: 25px; border-radius: 8px; margin-bottom: 30px; }
+        .grid-row { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px; }
+        .full-row { margin-bottom: 15px; }
+        
+        label { display: block; font-weight: bold; margin-bottom: 8px; font-size: 14px; color: #555; }
+        input, textarea { width: 100%; padding: 12px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; font-family: inherit; font-size: 14px; }
+        textarea { resize: vertical; }
+
+        #drop-zone {
+            border: 2px dashed var(--kb-blue); background: #fff; padding: 40px; text-align: center;
+            border-radius: 8px; cursor: pointer; transition: all 0.3s; margin-top: 10px;
+        }
+        #drop-zone:hover, #drop-zone.dragover { background: #e1ecf7; border-color: #003580; }
+        #drop-zone p { margin: 0; color: var(--kb-blue); font-weight: bold; }
+
+        .preview-container { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 15px; }
+        .img-card { position: relative; width: 120px; height: 160px; border: 1px solid #ddd; border-radius: 4px; overflow: hidden; background: #eee; }
+        .img-card img { width: 100%; height: 100%; object-fit: cover; }
+        .img-card .remove-btn { position: absolute; top: 5px; right: 5px; background: rgba(255,0,0,0.8); color: white; border: none; border-radius: 50%; width: 22px; height: 22px; cursor: pointer; font-weight: bold; }
+
+        .actions { display: flex; gap: 10px; margin-top: 20px; }
+        button { flex: 1; padding: 15px; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-add { background: var(--kb-blue); color: white; }
+        .btn-download { background: #28a745; color: white; }
+        button:hover { opacity: 0.9; transform: translateY(-1px); }
+
+        .list-table { width: 100%; border-collapse: collapse; margin-top: 30px; }
+        .list-table th, .list-table td { border: 1px solid #dee2e6; padding: 12px; text-align: center; }
+        .list-table th { background: #f1f3f5; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>🏦 배포 증적 자동 추출기</h1>
+        <span style="font-size: 12px; color: #888;">v1.3 (Side-by-Side Fixed)</span>
+    </header>
+
+    <div class="form-card">
+        <div class="full-row">
+            <label>테스트 케이스 명</label>
+            <input type="text" id="caseTitle" placeholder="예: [공통] 본인인증 인터페이스 연동 확인">
+        </div>
+        <div class="grid-row">
+            <div>
+                <label>수행 프로세스</label>
+                <textarea id="caseProcess" rows="3" placeholder="1. 인증 버튼 클릭&#10;2. 콜백 응답 대기"></textarea>
+            </div>
+            <div>
+                <label>기대 결과</label>
+                <textarea id="caseResult" rows="3" placeholder="정상적으로 인증 성공 팝업이 노출됨"></textarea>
+            </div>
+        </div>
+
+        <label>이미지 첨부</label>
+        <div id="drop-zone">
+            <p>📸 이미지를 드래그하거나 클릭하여 업로드</p>
+            <input type="file" id="fileInput" multiple accept="image/*" style="display:none;">
+        </div>
+        <div id="previewArea" class="preview-container"></div>
+    </div>
+
+    <div class="actions">
+        <button class="btn-add" onclick="saveToData()">목록에 추가</button>
+        <button class="btn-add" style="background:#6c757d;" onclick="addSampleData()">샘플 데이터 추가 (테스트용)</button>
+        <button class="btn-download" onclick="generateExcel()">엑셀 파일 생성</button>
+    </div>
+
+    <table class="list-table">
+        <thead>
+            <tr>
+                <th width="80">No</th>
+                <th>테스트 케이스 요약</th>
+                <th width="150">증적 이미지</th>
+            </tr>
+        </thead>
+        <tbody id="dataTableBody">
+            <tr><td colspan="3" style="color:#999; padding:30px;">리스트가 비어 있습니다.</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<script>
+    let masterData = [];
+    let currentFiles = [];
+
+    // --- 파일 핸들링 ---
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('fileInput');
+
+    dropZone.onclick = () => fileInput.click();
+    dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('dragover'); };
+    dropZone.ondragleave = () => dropZone.classList.remove('dragover');
+    dropZone.ondrop = (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        processFiles(e.dataTransfer.files);
+    };
+    fileInput.onchange = (e) => processFiles(e.target.files);
+
+    function processFiles(files) {
+        Array.from(files).forEach(file => {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                currentFiles.push({ name: file.name, data: e.target.result });
+                renderPreview();
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function renderPreview() {
+        const area = document.getElementById('previewArea');
+        area.innerHTML = currentFiles.map((f, i) => `
+            <div class="img-card">
+                <button class="remove-btn" onclick="removeImg(${i})">×</button>
+                <img src="${f.data}">
+            </div>
+        `).join('');
+    }
+
+    function removeImg(i) { currentFiles.splice(i, 1); renderPreview(); }
+
+    // --- 리스트 관리 ---
+    function saveToData() {
+        const title = document.getElementById('caseTitle').value;
+        const proc = document.getElementById('caseProcess').value;
+        const res = document.getElementById('caseResult').value;
+
+        if(!title || currentFiles.length === 0) return alert("제목과 이미지는 필수입니다.");
+
+        masterData.push({
+            no: masterData.length + 1,
+            title, process: proc, result: res,
+            images: [...currentFiles]
+        });
+
+        // 초기화
+        document.getElementById('caseTitle').value = "";
+        document.getElementById('caseProcess').value = "";
+        document.getElementById('caseResult').value = "";
+        currentFiles = [];
+        renderPreview();
+        updateTable();
+    }
+
+    // --- 샘플 데이터 추가 (이미지 나란히 배치 테스트용) ---
+    function addSampleData() {
+        const dummyImg = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQAQMAAAD22rdvAAAAA1BMVEX/AAAz7xC6AAAADElEQVR4AWMYSAAAAHAAAV9i6u0AAAAASUVORK5CYII=";
+        masterData.push({
+            no: masterData.length + 1,
+            title: "샘플 테스트 케이스 (이미지 나란히 배치 확인)",
+            process: "1. 샘플 데이터 추가 버튼 클릭\n2. 엑셀 생성 후 이미지 겹침 여부 확인",
+            result: "이미지 3장이 겹치지 않고 가로로 나란히 보여야 함",
+            images: [
+                { name: "sample1.png", data: dummyImg },
+                { name: "sample2.png", data: dummyImg },
+                { name: "sample3.png", data: dummyImg }
+            ]
+        });
+        updateTable();
+    }
+
+    function updateTable() {
+        const tbody = document.getElementById('dataTableBody');
+        if(masterData.length === 0) return;
+        tbody.innerHTML = masterData.map(d => `
+            <tr>
+                <td>${d.no}</td>
+                <td style="text-align:left;">${d.title}</td>
+                <td>${d.images.length}장</td>
+            </tr>
+        `).join('');
+    }
+
+    // --- 엑셀 생성 (핵심 로직) ---
+    async function generateExcel() {
+        if(masterData.length === 0) return alert("생성할 데이터가 없습니다.");
+
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('배포증적');
+
+        // 컬럼 너비 설정
+        sheet.getColumn(1).width = 8;   // 컬럼1: No
+        sheet.getColumn(2).width = 20;  // 컬럼2: 제목(구분)
+
+        let currentRow = 1;
+
+        for (const item of masterData) {
+            // 1. 기본 4개 행 생성
+            const r1 = sheet.getRow(currentRow);
+            const r2 = sheet.getRow(currentRow + 1);
+            const r3 = sheet.getRow(currentRow + 2);
+            const r4 = sheet.getRow(currentRow + 3);
+
+            // 컬럼2 제목 입력
+            r1.getCell(2).value = "테스트 케이스";
+            r2.getCell(2).value = "수행 프로세스";
+            r3.getCell(2).value = "기대 결과";
+            r4.getCell(2).value = "이미지 증적";
+
+            // 컬럼3 내용 입력
+            r1.getCell(3).value = item.title;
+            r2.getCell(3).value = item.process;
+            r3.getCell(3).value = item.result;
+
+            // 행 높이 설정 (이미지 영역 r4)
+            r1.height = 30;
+            r2.height = 60;
+            r3.height = 30;
+            r4.height = 320; 
+
+            // 2. 병합 처리 (No 컬럼 세로 병합)
+            sheet.mergeCells(currentRow, 1, currentRow + 3, 1);
+            const noCell = r1.getCell(1);
+            noCell.value = item.no;
+
+            // 3. 이미지 개수에 따른 가로 병합 및 스타일링
+            const imgCount = item.images.length;
+            const maxColIndex = Math.max(3, 2 + imgCount); // 최소 C열까지는 확보
+
+            // 제목/내용 셀 가로 병합 (C열부터 이미지 개수만큼 확장)
+            sheet.mergeCells(currentRow, 3, currentRow, maxColIndex);
+            sheet.mergeCells(currentRow + 1, 3, currentRow + 1, maxColIndex);
+            sheet.mergeCells(currentRow + 2, 3, currentRow + 2, maxColIndex);
+
+            for(let i=0; i<4; i++) {
+                const row = sheet.getRow(currentRow + i);
+                for(let j=1; j<=maxColIndex; j++) {
+                    const cell = row.getCell(j);
+                    cell.border = { top:{style:'thin'}, left:{style:'thin'}, bottom:{style:'thin'}, right:{style:'thin'} };
+                    cell.alignment = { vertical:'middle', horizontal:'center', wrapText:true };
+                }
+                // 제목 열(2열) 배경색
+                row.getCell(2).fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FFF2F2F2'} };
+                row.getCell(2).font = { bold: true };
+            }
+            noCell.font = { bold: true, size: 12 };
+
+            // 4. 이미지 개별 컬럼 배치 (겹침 원천 차단)
+            const imgW = 220;  
+            const imgH = 380;  
+            const emu = 9525;  // 1px 당 EMU 단위
+
+            for (let k = 0; k < item.images.length; k++) {
+                const colPos = 2 + k; // C(2), D(3), E(4)... 0-based index
+                sheet.getColumn(colPos + 1).width = 32; // 각 이미지 컬럼 너비 설정
+
+                const imageId = workbook.addImage({
+                    base64: item.images[k].data.split(',')[1],
+                    extension: 'png',
+                });
+
+                sheet.addImage(imageId, {
+                    tl: { 
+                        col: colPos, 
+                        row: currentRow + 2, // 4번째 행 (0-index: 3)
+                        colOff: 10 * emu, // 왼쪽 10px 여백
+                        rowOff: 10 * emu  // 상단 10px 여백
+                    },
+                    ext: { width: imgW, height: imgH }
+                });
+            }
+
+            currentRow += 5; // 케이스 간 한 줄 공백
+        }
+
+        // 파일 다운로드
+        const buffer = await workbook.xlsx.writeBuffer();
+        const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `배포증적_${new Date().toISOString().slice(0,10)}.xlsx`;
+        a.click();
+    }
+</script>
+</body>
+</html>
