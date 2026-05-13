@@ -68,6 +68,10 @@
                 <textarea id="caseResult" rows="3" placeholder="정상적으로 인증 성공 팝업이 노출됨"></textarea>
             </div>
         </div>
+        <div class="full-row">
+            <label for="fixedImageCols">이미지 증적 컬럼 수 (기본 7개)</label>
+            <input type="number" id="fixedImageCols" value="7" min="1" max="10" placeholder="엑셀에 표시될 이미지 컬럼 수">
+        </div>
 
         <label>이미지 첨부</label>
         <div id="drop-zone">
@@ -194,12 +198,19 @@
     async function generateExcel() {
         if(masterData.length === 0) return alert("생성할 데이터가 없습니다.");
 
+        // 웹 사이트 입력창에서 설정된 컬럼 수 가져오기 (값이 없거나 잘못되면 기본 7)
+        const fixedImageCols = parseInt(document.getElementById('fixedImageCols').value) || 7;
+
         const workbook = new ExcelJS.Workbook();
         const sheet = workbook.addWorksheet('배포증적');
 
         // 컬럼 너비 설정
         sheet.getColumn(1).width = 8;   // 컬럼1: No
         sheet.getColumn(2).width = 20;  // 컬럼2: 제목(구분)
+        // 이미지 컬럼들(C열부터) 너비를 설정값만큼 미리 지정
+        for (let i = 0; i < fixedImageCols; i++) {
+            sheet.getColumn(3 + i).width = 32; 
+        }
 
         let currentRow = 1;
 
@@ -233,9 +244,8 @@
             noCell.value = item.no;
 
             // 3. 이미지 개수에 따른 가로 병합 및 스타일링
-            const imgCount = item.images.length;
-            const maxColIndex = Math.max(3, 2 + imgCount); // 최소 C열까지는 확보
-
+            // 이미지 컬럼 수를 고정하여 병합 범위 설정
+            const maxColIndex = 2 + fixedImageCols; // 'No' (1) + '제목' (1) + fixedImageCols
             // 제목/내용 셀 가로 병합 (C열부터 이미지 개수만큼 확장)
             sheet.mergeCells(currentRow, 3, currentRow, maxColIndex);
             sheet.mergeCells(currentRow + 1, 3, currentRow + 1, maxColIndex);
@@ -260,8 +270,11 @@
             const emu = 9525;  // 1px 당 EMU 단위
 
             for (let k = 0; k < item.images.length; k++) {
-                const colPos = 2 + k; // C(2), D(3), E(4)... 0-based index
-                sheet.getColumn(colPos + 1).width = 32; // 각 이미지 컬럼 너비 설정
+                if (k >= fixedImageCols) { // 고정된 컬럼 수를 초과하는 이미지는 무시
+                    console.warn(`Warning: Image '${item.images[k].name}' for test case '${item.title}' was skipped as it exceeds the fixed image column limit (${fixedImageCols}).`);
+                    break;
+                }
+                const colPos = 2 + k; // ExcelJS addImage uses 0-based column index (C열은 2)
 
                 const imageId = workbook.addImage({
                     base64: item.images[k].data.split(',')[1],
